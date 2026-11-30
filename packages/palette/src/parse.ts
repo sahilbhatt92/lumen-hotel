@@ -12,6 +12,12 @@ export function parseAction(input: string): Command | null {
     if (match && command) found.push({ index: match.index ?? 0, command });
   };
 
+  const override = query.match(/\boverride\b(?:\s+policy)?(?:\s+and)?\s+check[\s-]?in\s+(LH-\d+)/i);
+  if (override?.[1]) consider(override, { name: "override_check_in", reservationId: override[1].toUpperCase() });
+
+  const waive = query.match(/\bwaive\b(?:\s+(?:the\s+)?)?(?:fee|balance)(?:\s+(?:on|for))?\s+(LH-\d+)/i);
+  if (waive?.[1]) consider(waive, { name: "waive_fee", reservationId: waive[1].toUpperCase() });
+
   const checkOut = query.match(/\bcheck[\s-]?out\b(?:\s+reservation)?\s+(LH-\d+)/i);
   if (checkOut?.[1]) consider(checkOut, { name: "check_out", reservationId: checkOut[1].toUpperCase() });
 

@@ -26,4 +26,18 @@ describe("operations desk", () => {
     expect(screen.getByTestId("status-LH-1842").textContent).toMatch(/in house/i);
     expect(screen.getByTestId("status-LH-1842").closest("tr")?.className).toMatch(/is-fresh/);
   });
+
+  it("shows a fee waiver to a manager and keeps it off the front desk", () => {
+    const state = createSeedState();
+    const { rerender } = render(
+      <ReservationTable state={state} rows={state.reservations} fresh={new Set()} focusId={null} role="front_desk" />,
+    );
+    expect(screen.queryByRole("button", { name: /waive fee for LH-1842/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /check in LH-1842/i })).toBeTruthy();
+
+    rerender(
+      <ReservationTable state={state} rows={state.reservations} fresh={new Set()} focusId={null} role="manager" />,
+    );
+    expect(screen.getByRole("button", { name: /waive fee for LH-1842/i })).toBeTruthy();
+  });
 });

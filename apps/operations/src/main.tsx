@@ -1,6 +1,7 @@
 import type { DeskSection } from "@lumen/domain";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { StandaloneGate, type DeskSession } from "./gate.js";
 import OperationsDesk from "./OperationsDesk.js";
 import { installDeskStyles } from "./styles.js";
 
@@ -12,7 +13,7 @@ const SECTIONS: { id: DeskSection; label: string }[] = [
   { id: "requests", label: "Requests" },
 ];
 
-function Standalone() {
+function Standalone({ session }: { session: DeskSession }) {
   installDeskStyles();
   const [section, setSection] = useState<DeskSection>("today");
   return (
@@ -31,10 +32,16 @@ function Standalone() {
           ))}
         </nav>
       </header>
-      <OperationsDesk section={section} />
+      <OperationsDesk section={section} session={session} />
     </div>
   );
 }
 
+installDeskStyles();
+
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<Standalone />);
+if (root) {
+  createRoot(root).render(
+    <StandaloneGate>{(session) => <Standalone session={session} />}</StandaloneGate>,
+  );
+}

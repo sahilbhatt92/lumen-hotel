@@ -39,7 +39,11 @@ export function routePaletteQuery(input: string): PaletteRoute {
     return { target: "docs", intent: "policy", execute: false, action: null };
   }
 
-  return { target: "search", intent: "find", execute: false, action: null };
+  if (isClearLookup(query)) {
+    return { target: "search", intent: "find", execute: false, action: null };
+  }
+
+  return { target: "docs", intent: "policy", execute: false, action: null };
 }
 
 export function sectionForHit(kind: SearchKind): DeskSection {
@@ -61,8 +65,16 @@ function isQuestion(query: string): boolean {
 
 function isImperative(query: string): boolean {
   if (/\?\s*$/.test(query)) return false;
-  return /^(please\s+)?(check[\s-]?in|check[\s-]?out|assign|cancel|log|book|create|new reservation|complete|advance|finish)\b/i.test(
+  return /^(please\s+)?(check[\s-]?in|check[\s-]?out|assign|cancel|log|book|create|new reservation|complete|advance|finish|waive|override)\b/i.test(
     query,
+  );
+}
+
+function isClearLookup(query: string): boolean {
+  return (
+    /^(find|show|list|search|who|where|which)\b/i.test(query) ||
+    /^rooms?\s+\d{3}\b/i.test(query) ||
+    /^(LH-\d+|SR-\d+)$/i.test(query)
   );
 }
 
@@ -71,6 +83,7 @@ function isLookupQuestion(query: string): boolean {
 }
 
 function mentionsPolicy(query: string): boolean {
+  if (/^(please\s+)?waive\b/i.test(query) && !asksExplanation(query)) return false;
   return (
     /\b(policy|policies|sop|procedure|standard|rule|allowed|identification|deposit|cancellation|fee)\b/i.test(query) ||
     /\blate checkout\b/i.test(query)

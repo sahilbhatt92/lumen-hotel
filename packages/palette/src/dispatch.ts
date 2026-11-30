@@ -5,6 +5,7 @@ export interface Endpoints {
   searchUrl: string;
   actionsUrl: string;
   docsUrl: string;
+  token?: string;
 }
 
 export interface ActionView {
@@ -34,6 +35,7 @@ export interface DocsAnswer {
   text: string;
   citations: Citation[];
   tools: ToolNote[];
+  mode?: "model" | "local";
 }
 
 export type PaletteSuccess =
@@ -53,7 +55,9 @@ export async function dispatchPalette(
     if (route.target === "search") {
       const url = new URL("/search", endpoints.searchUrl);
       url.searchParams.set("q", query);
-      const response = await readJson<SearchResponse>(fetchImpl, url);
+      const response = await readJson<SearchResponse>(fetchImpl, url, {
+        headers: authHeaders(endpoints.token),
+      });
       return { ok: true, route, kind: "search", response };
     }
     if (route.target === "actions") {
@@ -62,14 +66,14 @@ export async function dispatchPalette(
       }
       const response = await readJson<ActionView>(fetchImpl, new URL("/actions", endpoints.actionsUrl), {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: authHeaders(endpoints.token, true),
         body: JSON.stringify(route.action),
       });
       return { ok: true, route, kind: "actions", response };
     }
     const response = await readJson<DocsAnswer>(fetchImpl, new URL("/ask", endpoints.docsUrl), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: authHeaders(endpoints.token, true),
       body: JSON.stringify({ question: query }),
     });
     return { ok: true, route, kind: "docs", response };
@@ -87,8 +91,18 @@ async function readJson<T>(fetchImpl: typeof fetch, url: URL, init?: RequestInit
     throw new Error(`Could not reach ${url.origin}.`);
   }
   const body = (await response.json()) as T & { message?: string };
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(body.message || "Sign in required.");
+  }
   if (!response.ok && response.status >= 500) {
     throw new Error(body.message || `Service error from ${url.origin}.`);
   }
   return body;
+}
+
+function authHeaders(token?: string, json = false): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (json) headers["content-type"] = "application/json";
+  if (token) headers.authorization = `Bearer ${token}`;
+  return headers;
 }

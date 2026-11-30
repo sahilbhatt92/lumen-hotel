@@ -23,6 +23,8 @@ const COMMANDS = new Set<Command["name"]>([
   "create_reservation",
   "log_staff_request",
   "advance_staff_request",
+  "waive_fee",
+  "override_check_in",
 ]);
 
 export function isCommand(value: unknown): value is Command {
@@ -53,6 +55,10 @@ export function perform(state: HotelState, command: Command): ActionOutcome {
     case "advance_staff_request":
       if (!text(command.requestId)) return fail("bad_request", "A request id is required.");
       break;
+    case "waive_fee":
+    case "override_check_in":
+      if (!text(command.reservationId)) return fail("bad_request", "A reservation id is required.");
+      break;
     default:
       return fail("bad_request", "That operation is not on the desk.");
   }
@@ -76,6 +82,10 @@ export function perform(state: HotelState, command: Command): ActionOutcome {
       return logStaffRequest(state, command.kind, command.summary, command.roomNumber);
     case "advance_staff_request":
       return advanceStaffRequest(state, command.requestId);
+    case "waive_fee":
+      return waiveFee(state, command.reservationId);
+    case "override_check_in":
+      return overrideCheckIn(state, command.reservationId);
     default:
       return fail("bad_request", "That operation is not on the desk.");
   }
@@ -274,6 +284,7 @@ export function createReservation(
     ratePlan: "Harbor Flexible",
     notes: "",
     balanceCents: 0,
+    feeWaived: false,
   };
   events.push({ type: "reservation.upserted", reservation });
   const next = commit(state, {
@@ -317,6 +328,69 @@ export function logStaffRequest(
   return success(next, `${request.id} is open${resolvedRoom ? ` for room ${resolvedRoom}` : ""}.`, [
     { type: "staff_request.upserted", request },
   ]);
+}
+
+export function waiveFee(state: HotelState, reservationId: string): ActionOutcome {
+  const reservation = findReservation(state, reservationId);
+  if (!reservation) return fail("not_found", `No reservation ${reservationId}.`);
+  if (reservation.balanceCents <= 0) {
+    return fail("nothing_to_waive", `${reservation.id} has no balance to waive.`);
+  }
+  const note = "Balance waived by a manager.";
+  const nextReservation: Reservation = {
+    ...reservation,
+    balanceCents: 0,
+    feeWaived: true,
+    notes: reservation.notes ? `${reservation.notes} ${note}` : note,
+  };
+  const next = commit(state, {
+    reservations: replaceById(state.reservations, nextReservation),
+  });
+  return success(next, `The balance on ${reservation.id} is waived.`, [
+    { type: "reservation.upserted", reservation: nextReservation },
+  ]);
+}
+
+export function overrideCheckIn(state: HotelState, reservationId: string): ActionOutcome {
+  const reservation = findReservation(state, reservationId);
+  if (!reservation) return fail("not_found", `No reservation ${reservationId}.`);
+  if (reservation.status === "in_house") return fail("invalid_status", `${reservation.id} is already in house.`);
+  if (reservation.status !== "confirmed") {
+    return fail(
+      "invalid_status",
+      `${reservation.id} is ${reservation.status.replaceAll("_", " ")} and cannot be checked in.`,
+    );
+  }
+  if (!reservation.roomNumber) {
+    return fail("room_not_assigned", `${reservation.id} has no room assigned. Assign a room before an override.`);
+  }
+  const room = findRoom(state, reservation.roomNumber);
+  if (!room) return fail("not_found", `Room ${reservation.roomNumber} is not on the board.`);
+  if (room.status === "out_of_order") {
+    return fail("room_unavailable", `Room ${room.number} is out of order and cannot be overridden into service.`);
+  }
+  if (room.status === "occupied") return fail("room_unavailable", `Room ${room.number} is occupied.`);
+  const holder = state.reservations.find(
+    (item) => item.id !== reservation.id && item.roomNumber === room.number && item.status === "in_house",
+  );
+  if (holder) return fail("room_unavailable", `Room ${room.number} is held for ${holder.id}.`);
+
+  const nextReservation: Reservation = { ...reservation, status: "in_house" };
+  const nextRoom: Room = { ...room, status: "occupied" };
+  const next = commit(state, {
+    reservations: replaceById(state.reservations, nextReservation),
+    rooms: replaceById(state.rooms, nextRoom),
+  });
+  const dateNote = reservation.arrival === state.businessDate ? "" : ` Arrival on the stay is ${reservation.arrival}.`;
+  const roomNote = roomReady(room.status) ? "" : ` Room ${room.number} was ${roomStatusLabel(room.status)}.`;
+  return success(
+    next,
+    `${guestName(state, reservation.guestId)} is in house in room ${room.number} under a manager override.${roomNote}${dateNote}`,
+    [
+      { type: "reservation.upserted", reservation: nextReservation },
+      { type: "room.updated", room: nextRoom },
+    ],
+  );
 }
 
 export function advanceStaffRequest(state: HotelState, requestId: string): ActionOutcome {

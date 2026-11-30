@@ -1,3 +1,4 @@
+import { roleLabel, type StaffProfile } from "@lumen/auth/staff";
 import { dispatchPalette, sectionForHit, type PaletteResult } from "@lumen/palette";
 import { useEffect, useRef, useState } from "react";
 
@@ -8,18 +9,16 @@ const EXAMPLES = [
   "can I cancel LH-1871 without a fee?",
 ];
 
-const endpoints = {
-  searchUrl: import.meta.env.VITE_SEARCH_URL ?? "http://localhost:4001",
-  actionsUrl: import.meta.env.VITE_ACTIONS_URL ?? "http://localhost:4002",
-  docsUrl: import.meta.env.VITE_DOCS_URL ?? "http://localhost:4003",
-};
-
 export function CommandPalette({
   open,
+  token,
+  staff,
   onClose,
   onFocus,
 }: {
   open: boolean;
+  token: string;
+  staff: StaffProfile;
   onClose: () => void;
   onFocus: (section: ReturnType<typeof sectionForHit>, id: string) => void;
 }) {
@@ -27,6 +26,12 @@ export function CommandPalette({
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<PaletteResult | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const endpoints = {
+    searchUrl: import.meta.env.VITE_SEARCH_URL ?? "http://localhost:4001",
+    actionsUrl: import.meta.env.VITE_ACTIONS_URL ?? "http://localhost:4002",
+    docsUrl: import.meta.env.VITE_DOCS_URL ?? "http://localhost:4003",
+    token,
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -54,6 +59,17 @@ export function CommandPalette({
     setPending(false);
   };
 
+  const routeLabel =
+    result && result.ok
+      ? result.kind === "search"
+        ? "Search"
+        : result.kind === "actions"
+          ? "Actions"
+          : result.response.mode === "model"
+            ? "Desk model"
+            : "House rules"
+      : null;
+
   return (
     <div className="palette-back" onMouseDown={onClose}>
       <div
@@ -69,7 +85,10 @@ export function CommandPalette({
             void submit(query);
           }}
         >
-          <label htmlFor="desk-query">Ask Harbor House</label>
+          <div className="palette-label">
+            <label htmlFor="desk-query">Ask Harbor House</label>
+            <span>Acting as {staff.name} · {roleLabel(staff.role)}</span>
+          </div>
           <input
             id="desk-query"
             ref={input}
@@ -130,7 +149,7 @@ export function CommandPalette({
           ) : null}
         </div>
         <div className="palette-foot">
-          <span>Search · Actions · Policies</span>
+          <span>{routeLabel ?? "Search · Actions · House rules"}</span>
           <span>Enter to ask · Esc to close</span>
         </div>
       </div>

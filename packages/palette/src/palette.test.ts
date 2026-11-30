@@ -4,10 +4,12 @@ import { parseAction } from "./parse.js";
 import { routePaletteQuery } from "./route.js";
 
 describe("palette routing", () => {
-  it("sends lookups to search", () => {
+  it("sends lookups to search and ambiguous requests to the desk", () => {
     expect(routePaletteQuery("find room 214").target).toBe("search");
     expect(routePaletteQuery("who is in room 305?").target).toBe("search");
-    expect(routePaletteQuery("Amina Shah").target).toBe("search");
+    expect(routePaletteQuery("room 214").target).toBe("search");
+    expect(routePaletteQuery("Amina Shah").target).toBe("docs");
+    expect(routePaletteQuery("the late harbor guest still needs a quiet room").target).toBe("docs");
   });
 
   it("sends imperatives to actions", () => {
@@ -22,6 +24,13 @@ describe("palette routing", () => {
 
     expect(routePaletteQuery("log housekeeping request for room 305: extra pillows").target).toBe("actions");
     expect(routePaletteQuery("please check out LH-1848").target).toBe("actions");
+    const waive = routePaletteQuery("waive fee LH-1842");
+    expect(waive.target).toBe("actions");
+    expect(waive.action).toEqual({ name: "waive_fee", reservationId: "LH-1842" });
+    expect(routePaletteQuery("override check in LH-1842").action).toEqual({
+      name: "override_check_in",
+      reservationId: "LH-1842",
+    });
   });
 
   it("sends policy questions to docs without executing them", () => {
@@ -91,6 +100,16 @@ describe("palette dispatch", () => {
     if (result.ok && result.kind === "actions") {
       expect(result.response.message).toMatch(/in house/i);
     }
+  });
+
+  it("sends the signed-in staff token with a clear command", async () => {
+    let authorization = "";
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      authorization = new Headers(init?.headers).get("authorization") ?? "";
+      return json({ ok: true, changed: true, message: "Assigned." });
+    };
+    await dispatchPalette("assign room 222 to LH-1860", { ...endpoints, token: "desk-token" }, fetchImpl);
+    expect(authorization).toBe("Bearer desk-token");
   });
 
   it("asks the docs service for a policy question", async () => {

@@ -8,6 +8,8 @@
     "start": "tsx src/index.ts"
   },
   "dependencies": {
+    "@lumen/auth": "*",
+    "@lumen/db": "*",
     "@lumen/domain": "*",
     "@lumen/http": "*"
   }

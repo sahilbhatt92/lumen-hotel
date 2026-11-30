@@ -1,3 +1,4 @@
+import type { Role } from "@lumen/auth/staff";
 import type { DeskSection } from "@lumen/domain";
 import { useEffect } from "react";
 import { useHotelModel } from "./model.js";
@@ -15,11 +16,16 @@ const TITLES: Record<DeskSection, string> = {
 export interface OperationsDeskProps {
   section: DeskSection;
   focusId?: string | null;
+  session: {
+    token: string;
+    staff: { role: Role; name: string };
+  };
 }
 
-export default function OperationsDesk({ section, focusId = null }: OperationsDeskProps) {
+export default function OperationsDesk({ section, focusId = null, session }: OperationsDeskProps) {
   installDeskStyles();
-  const model = useHotelModel();
+  const model = useHotelModel(session.token);
+  const role = session.staff.role;
 
   useEffect(() => {
     if (!focusId) return;
@@ -49,12 +55,25 @@ export default function OperationsDesk({ section, focusId = null }: OperationsDe
           <p className="kicker">{state.property.name}</p>
           <h2>{TITLES[section]}</h2>
         </div>
-        <p className="when">{state.property.city}</p>
+        <p className="when">
+          {state.property.city}
+          <span>{role === "manager" ? "Manager watch" : "Front desk watch"}</span>
+        </p>
       </header>
-      {section === "today" ? <Today state={state} /> : null}
+      {model.notice ? <p className={model.noticeOk ? "banner is-note" : "banner is-bad"}>{model.notice}</p> : null}
+      {section === "today" ? (
+        <Today state={state} role={role} pending={model.pending} onCommand={(command) => void model.run(command)} />
+      ) : null}
       {section === "rooms" ? <Rooms state={state} fresh={model.fresh} focusId={focusId} /> : null}
       {section === "reservations" ? (
-        <Reservations state={state} fresh={model.fresh} focusId={focusId} />
+        <Reservations
+          state={state}
+          fresh={model.fresh}
+          focusId={focusId}
+          role={role}
+          pending={model.pending}
+          onCommand={(command) => void model.run(command)}
+        />
       ) : null}
       {section === "guests" ? <Guests state={state} focusId={focusId} /> : null}
       {section === "requests" ? <Requests state={state} fresh={model.fresh} focusId={focusId} /> : null}

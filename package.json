@@ -12,7 +12,8 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "concurrently -n search,actions,docs,ops,shell -c blue,magenta,yellow,green,cyan \"npm run dev -w @lumen/search\" \"npm run dev -w @lumen/actions\" \"npm run dev -w @lumen/docs\" \"npm run dev -w @lumen/operations\" \"npm run dev -w @lumen/shell\"",
+    "dev": "node scripts/dev.mjs",
+    "dev:services": "concurrently -n auth,search,actions,docs,ops,shell -c red,blue,magenta,yellow,green,cyan \"npm run dev -w @lumen/auth-service\" \"npm run dev -w @lumen/search\" \"npm run dev -w @lumen/actions\" \"npm run dev -w @lumen/docs\" \"npm run dev -w @lumen/operations\" \"npm run dev -w @lumen/shell\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run"

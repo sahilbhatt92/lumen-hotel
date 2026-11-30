@@ -10,7 +10,7 @@ export function createApp(handle: RequestHandler): http.Server {
   return http.createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization");
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "OPTIONS") {
       res.writeHead(204);

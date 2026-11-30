@@ -35,6 +35,10 @@ export class Bm25Index {
     this.avgdl = this.docs.length ? total / this.docs.length : 1;
   }
 
+  documents(): Chunk[] {
+    return this.docs.map((doc) => doc.chunk);
+  }
+
   search(query: string, limit = 4): ScoredChunk[] {
     const terms = [...new Set(tokenize(query))];
     const totalDocs = this.docs.length;
