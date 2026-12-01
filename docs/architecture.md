@@ -2,6 +2,35 @@
 
 Lumen is a small hotel desk split the way a front office actually works. One surface is the room the staff stand in. Another is the board of rooms and stays. Behind those are sign-in, the lookup, the operation, and the house rules.
 
+Pictures of this desk, signed in as the front desk and as the manager, are in the [repository README](../README.md#the-desk).
+
+## How the pieces connect
+
+The shell is the only page the staff open. It loads the operations board from a second frontend, and it sends every lookup, order, and question to a service as the signed-in person. Auth, Actions, and Search are the only processes that open Postgres, and they do not share a role.
+
+```mermaid
+flowchart LR
+  Shell["Shell: sign-in, navigation, palette"]
+  Ops["Operations: Today, rooms, stays"]
+  Auth[Auth]
+  Search[Search]
+  Actions[Actions]
+  Docs[Docs]
+  PG[(Postgres)]
+
+  Shell -->|loads the remote| Ops
+  Shell --> Auth
+  Shell --> Search
+  Shell --> Actions
+  Shell --> Docs
+  Ops -->|live house| Actions
+  Auth -->|staff rows| PG
+  Actions -->|writes the ops schema| PG
+  Search -->|reads the search schema| PG
+  Docs -->|as the signed-in staff| Search
+  Docs -->|as the signed-in staff| Actions
+```
+
 ## Two frontends, composed at runtime
 
 The shell and the operations desk are separate Vite applications.
