@@ -4,6 +4,35 @@ Lumen is the operations desk for Harbor House, a fictional 17-room hotel in Seac
 
 The guest records, stays, and procedure documents are synthetic. Lumen is not a client system and it is not connected to a hotel.
 
+The pictures below are the seeded Harbor House desk on 26 November 2026. How the shell, the operations remote, and the four services fit together is in [docs/architecture.md](docs/architecture.md).
+
+## The desk
+
+<figure>
+  <img src="docs/screenshots/login.png" alt="Harbor House sign-in, with the front desk and manager watches">
+  <figcaption>Sign in. Mira Ellison is the front desk. Helen Ward is the manager.</figcaption>
+</figure>
+
+<figure>
+  <img src="docs/screenshots/today.png" alt="Today at Harbor House, signed in as Mira Ellison, with occupancy and the room board">
+  <figcaption>Today, on Mira's watch. Occupancy, the room board, and the arrivals still waiting on a room.</figcaption>
+</figure>
+
+<figure>
+  <img src="docs/screenshots/reservations.png" alt="Reservations for the front desk, with check-in and room assignment">
+  <figcaption>Reservations on the front desk. Check-in and room assignment are here. Fee waivers are not.</figcaption>
+</figure>
+
+<figure>
+  <img src="docs/screenshots/command-palette.png" alt="Command palette after the query find room 214">
+  <figcaption>Ask the desk. A clear lookup such as <code>find room 214</code> goes straight to Search.</figcaption>
+</figure>
+
+<figure>
+  <img src="docs/screenshots/manager.png" alt="Reservations signed in as Helen Ward, with waive fee and override check-in">
+  <figcaption>The same reservations screen on Helen's watch. Waive fee and override check-in are manager controls.</figcaption>
+</figure>
+
 ## Run locally
 
 Requires Node.js 22 and Docker. Docker is used for Postgres.
@@ -63,14 +92,14 @@ When `OPENAI_API_KEY` is set, Docs embeds the procedures and asks a model to ans
 
 ## Architecture
 
+The full note, including a diagram of the shell, the operations remote, Auth, Search, Actions, Docs, and Postgres, is [docs/architecture.md](docs/architecture.md).
+
 The shell owns layout, navigation, sign-in, and the command palette. The operations micro-frontend owns the hotel screens and is composed at runtime with Module Federation. Four Node services sit behind the desk:
 
 - **Auth** checks staff passwords and issues a signed token.
 - **Search** reads rooms, stays, guests, and requests through its own database role and schema.
 - **Actions** is the only writer. Room assignment runs in a transaction.
 - **Docs** answers from the procedures. It calls Search and Actions when a question needs the live house. It does not open the database.
-
-A longer note is in [docs/architecture.md](docs/architecture.md).
 
 ## Checks
 
