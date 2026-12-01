@@ -1,10 +1,39 @@
-# Equivalent to `npm run dev` for machines that have Docker.
-# The browser still uses localhost ports, which are published below.
+# Starts Postgres, then the desk. `npm run dev` does the same Postgres step
+# on the host and runs the Node processes outside Compose.
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lumen
+      POSTGRES_PASSWORD: lumen
+      POSTGRES_DB: lumen
+    ports:
+      - "5432:5432"
+    volumes:
+      - lumen-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lumen -d lumen"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
   desk:
     image: node:22-bookworm
     working_dir: /app
     init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      ADMIN_DATABASE_URL: postgres://lumen:lumen@postgres:5432/lumen
+      DATABASE_URL: postgres://lumen_actions:lumen@postgres:5432/lumen
+      SEARCH_DATABASE_URL: postgres://lumen_search:lumen@postgres:5432/lumen
+      AUTH_DATABASE_URL: postgres://lumen_auth:lumen@postgres:5432/lumen
+      LUMEN_JWT_SECRET: harbor-house-dev-secret
+      SEARCH_URL: http://127.0.0.1:4001
+      ACTIONS_URL: http://127.0.0.1:4002
+      AUTH_URL: http://127.0.0.1:4004
     volumes:
       - ./:/app
       - lumen-modules:/app/node_modules
@@ -14,7 +43,9 @@ services:
       - "4001:4001"
       - "4002:4002"
       - "4003:4003"
-    command: bash -lc "npm install && npm run dev"
+      - "4004:4004"
+    command: bash -lc "npm install && npm run dev:services"
 
 volumes:
+  lumen-pg:
   lumen-modules:

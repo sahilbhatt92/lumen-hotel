@@ -1,8 +1,10 @@
+import { commandAllowed, denialMessage, jwtSecret, staffFromAuthorization } from "@lumen/auth";
 import { isCommand, perform, type DomainEvent, type HotelStore } from "@lumen/domain";
 import { createApp, readJson, sendJson, type RequestHandler } from "@lumen/http";
 import type http from "node:http";
 
-export function createActionsServer(store: HotelStore): http.Server {
+export function createActionsServer(store: HotelStore, options?: { secret?: string }): http.Server {
+  const secret = options?.secret ?? jwtSecret();
   const clients = new Set<http.ServerResponse>();
 
   const publish = (event: DomainEvent) => {
@@ -12,11 +14,19 @@ export function createActionsServer(store: HotelStore): http.Server {
 
   const handle: RequestHandler = async (req, res, url) => {
     if (url.pathname === "/health") {
-      sendJson(res, 200, { ok: true, service: "actions", businessDate: store.read().businessDate });
+      const state = await store.read();
+      sendJson(res, 200, { ok: true, service: "actions", businessDate: state.businessDate });
       return;
     }
+
+    const staff = staffFromAuthorization(req.headers.authorization, secret);
+    if (!staff) {
+      sendJson(res, 401, { ok: false, message: "Sign in required." });
+      return;
+    }
+
     if (url.pathname === "/state" && req.method === "GET") {
-      sendJson(res, 200, store.read());
+      sendJson(res, 200, await store.read());
       return;
     }
     if (url.pathname === "/events" && req.method === "GET") {
@@ -36,7 +46,11 @@ export function createActionsServer(store: HotelStore): http.Server {
         sendJson(res, 400, { ok: false, message: "Unknown operation." });
         return;
       }
-      const outcome = store.transact((state) => perform(state, body));
+      if (!commandAllowed(staff.role, body.name)) {
+        sendJson(res, 403, { ok: false, code: "forbidden", message: denialMessage(body.name) });
+        return;
+      }
+      const outcome = await store.transact((state) => perform(state, body), { ...staff, command: body.name });
       if (outcome.ok && outcome.changed) {
         for (const event of outcome.events) publish(event);
       }

@@ -1,9 +1,11 @@
+import { SESSION_KEY, roleLabel, type StaffProfile } from "@lumen/auth/staff";
 import { BUSINESS_DATE, formatLongDate, type DeskSection } from "@lumen/domain";
 import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Login, Mark, type DeskSession } from "./login.js";
 import { CommandPalette } from "./palette.js";
 
 const SECTIONS: { id: DeskSection; label: string; hint: string; path: string }[] = [
-  { id: "today", label: "Today", hint: "Briefing", path: "/" },
+  { id: "today", label: "Today", hint: "Occupancy", path: "/" },
   { id: "rooms", label: "Rooms", hint: "Floors", path: "/rooms" },
   { id: "reservations", label: "Reservations", hint: "Stays", path: "/reservations" },
   { id: "guests", label: "Guests", hint: "People", path: "/guests" },
@@ -11,8 +13,16 @@ const SECTIONS: { id: DeskSection; label: string; hint: string; path: string }[]
 ];
 
 const actionsUrl = import.meta.env.VITE_ACTIONS_URL ?? "http://localhost:4002";
+const authUrl = import.meta.env.VITE_AUTH_URL ?? "http://localhost:4004";
 
 export function Shell() {
+  const auth = useSession();
+  if (!auth.ready) return <p className="boot">Opening Harbor House…</p>;
+  if (!auth.session) return <Login onSuccess={auth.setSession} />;
+  return <DeskFrame session={auth.session} onSignOut={auth.signOut} />;
+}
+
+function DeskFrame({ session, onSignOut }: { session: DeskSession; onSignOut: () => void }) {
   const [section, setSection] = useSection();
   const [focusId, setFocusId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -49,6 +59,12 @@ export function Shell() {
     };
   }, []);
 
+  const initials = session.staff.name
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2);
+
   return (
     <div className="app">
       <aside className="rail">
@@ -59,6 +75,7 @@ export function Shell() {
             <h1>Harbor House</h1>
           </div>
         </div>
+        <p className="property-line">Seacliff · 17 rooms</p>
         <nav>
           {SECTIONS.map((item) => (
             <button
@@ -75,15 +92,26 @@ export function Shell() {
           ))}
         </nav>
         <div className="rail-foot">
-          <p>Front desk · day watch</p>
-          <p className="quiet">18 Lantern Walk, Seacliff</p>
+          <div className="who">
+            <span className={session.staff.role === "manager" ? "avatar is-manager" : "avatar"}>{initials}</span>
+            <div>
+              <strong>{session.staff.name}</strong>
+              <span className="role">{roleLabel(session.staff.role)}</span>
+            </div>
+          </div>
+          <button className="signout" type="button" onClick={onSignOut}>
+            Sign out
+          </button>
         </div>
       </aside>
       <section className="stage">
         <header className="top">
-          <p className="date">{formatLongDate(BUSINESS_DATE)}</p>
+          <div>
+            <p className="date">{formatLongDate(BUSINESS_DATE)}</p>
+            <p className="shift">Business date · day watch</p>
+          </div>
           <div className="top-actions">
-            <span className={linked ? "link is-on" : "link"}>{linked ? "Desk linked" : "Desk offline"}</span>
+            <span className={linked ? "link is-on" : "link"}>{linked ? "House live" : "House offline"}</span>
             <button className="ask" type="button" onClick={() => setOpen(true)}>
               Ask the desk
               <kbd>Ctrl K</kbd>
@@ -93,13 +121,15 @@ export function Shell() {
         <div className="remote-host">
           <RemoteBoundary key={attempt} onRetry={() => setAttempt((value) => value + 1)}>
             <Suspense fallback={<p className="remote-fallback">Opening the operations desk…</p>}>
-              <Desk section={section} focusId={focusId} />
+              <Desk section={section} focusId={focusId} session={session} />
             </Suspense>
           </RemoteBoundary>
         </div>
       </section>
       <CommandPalette
         open={open}
+        token={session.token}
+        staff={session.staff}
         onClose={() => setOpen(false)}
         onFocus={(next, id) => {
           setSection(next);
@@ -108,6 +138,67 @@ export function Shell() {
       />
     </div>
   );
+}
+
+function useSession(): {
+  ready: boolean;
+  session: DeskSession | null;
+  setSession: (session: DeskSession) => void;
+  signOut: () => void;
+} {
+  const [session, setSession] = useState<DeskSession | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const saved = readSaved();
+    if (!saved) {
+      setReady(true);
+      return;
+    }
+    let closed = false;
+    fetch(`${authUrl}/me`, { headers: { authorization: `Bearer ${saved.token}` } })
+      .then(async (response) => {
+        if (closed) return;
+        if (!response.ok) {
+          sessionStorage.removeItem(SESSION_KEY);
+          setSession(null);
+          return;
+        }
+        const body = (await response.json()) as { staff?: StaffProfile };
+        setSession(body.staff ? { token: saved.token, staff: body.staff } : saved);
+      })
+      .catch(() => {
+        if (!closed) setSession(saved);
+      })
+      .finally(() => {
+        if (!closed) setReady(true);
+      });
+    return () => {
+      closed = true;
+    };
+  }, []);
+
+  return {
+    ready,
+    session,
+    setSession,
+    signOut: () => {
+      sessionStorage.removeItem(SESSION_KEY);
+      setSession(null);
+    },
+  };
+}
+
+function readSaved(): DeskSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DeskSession;
+    if (!parsed.token || !parsed.staff?.role) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 function useSection(): [DeskSection, (section: DeskSection) => void] {
@@ -149,14 +240,4 @@ class RemoteBoundary extends Component<{ children: ReactNode; onRetry: () => voi
     }
     return this.props.children;
   }
-}
-
-function Mark() {
-  return (
-    <svg className="mark" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-      <rect x="1" y="1" width="34" height="34" rx="10" fill="#241e19" stroke="#3a322b" />
-      <path d="M8 24c4.2-8 15.8-8 20 0" fill="none" stroke="#c4a574" strokeWidth="1.6" />
-      <circle cx="18" cy="13" r="2.2" fill="#c4a574" />
-    </svg>
-  );
 }

@@ -1,47 +1,59 @@
 # Architecture
 
-Lumen is a small hotel desk split the way a front office actually works. One surface is the room the staff stand in. Another is the board of rooms and stays. Behind those are the lookup, the operation, and the house rules. The first version keeps that split visible without pretending to be a production platform.
+Lumen is a small hotel desk split the way a front office actually works. One surface is the room the staff stand in. Another is the board of rooms and stays. Behind those are sign-in, the lookup, the operation, and the house rules.
 
 ## Two frontends, composed at runtime
 
 The shell and the operations desk are separate Vite applications.
 
-The shell owns the frame: the property rail, the section navigation, and the command palette. It does not render rooms or reservations itself. It loads `OperationsDesk` from the operations remote through Module Federation (`remoteEntry.js` on port 5174) and passes the current section and an optional focused record. React is shared as a singleton so the remote does not mount a second copy.
+The shell owns the frame: sign-in, the property rail, the section navigation, and the command palette. It does not render rooms or reservations itself. It loads `OperationsDesk` from the operations remote through Module Federation (`remoteEntry.js` on port 5174) and passes the current section, an optional focused record, and the signed-in staff session. React is shared as a singleton so the remote does not mount a second copy.
 
-The operations app owns the screens and the live house. It can run alone on port 5174 with its own section switcher. That standalone entry is the check that this is two applications and not one bundle with a lazy route. Shipping the board separately is the point of the split: the screens change when the house workflow changes, and the shell changes when navigation or the palette changes. They meet only at the exposed component and the actions feed.
+The operations app owns the screens and the live house. It can run alone on port 5174, with its own sign-in and section switcher. That standalone entry is the check that this is two applications and not one bundle with a lazy route. The shell fails clearly when the remote is down, and the remote does not import the palette.
 
-Module Federation is more machinery than a first version strictly needs. A single React app would boot with less configuration. The cost is accepted so the boundary is real: the shell fails clearly when the remote is down, and the remote does not import the palette.
+The board subscribes to Actions with the staff token. A check-in from the palette, from a button, or from Docs publishes reservation and room events. The desk applies those events in place. The client also reads the house again when the stream opens, so an event published in the gap between the first read and the stream is not lost.
 
 ## Why the palette lives in the shell
 
 The palette is not a feature of one screen. A check-in typed on the arrivals board, a room lookup typed from guests, and a procedure question typed from anywhere are the same gesture. Putting it in the shell means every section has it, and the operations remote does not need to know which service answers which sentence.
 
-Routing is deterministic and tested. A lookup goes to Search. An imperative operation goes to Actions. A procedure question goes to Docs. A sentence that both gives an order and asks for a rule goes to Docs, which may call the other two. Questions are not executed: "can I cancel this stay?" is an assessment, not a cancellation.
+Routing stays deterministic for the sentences that are already clear. `find room 214` goes to Search. `check in LH-1842` goes to Actions. A question, or a sentence that is not a clear lookup or a clear order, goes to Docs. A sentence that both gives an order and asks for a rule also goes to Docs, which may call the other two. Questions are not executed: "can I cancel this stay?" is an assessment, not a cancellation.
 
-The shell only decides where to send the sentence. It does not own hotel rules. Check-in requirements, cancellation fees, and request transitions live in the domain module the Actions service uses, which is also what Docs consults when it assesses a stay.
+The shell only decides where to send the sentence, and it sends the staff token with it. It does not own hotel rules. Check-in requirements, cancellation fees, and request transitions live in the domain module the Actions service uses.
 
-## Three services and one house file
+## Four services, one database, separate roles
 
-Search reads. Actions writes. Docs reads the procedure files and calls the other two over HTTP when a question needs a record or an operation. They are separate processes so a policy question does not go through the code that assigns a room, and a search does not grow a write path.
+Auth, Search, Actions, and Docs are separate processes.
 
-They still have to see one house. Actions is the writer. It keeps the rooms, stays, guests, and requests in `data/store.json`, updates the file with a temp-file rename, and returns the events it applied. Search reads that file on each query, so a check-in is visible to the next search without a shared database. Docs never opens the file. If it needs the house, it calls Search or Actions.
+- **Auth** is the only service that reads password hashes. It checks the seeded staff rows and returns a signed token (HMAC SHA-256, twelve hours). Other services verify that token with the shared secret. They do not call Auth on every request, and they do not see the password table.
+- **Actions** is the only writer of the house. It connects as `lumen_actions` and uses the `ops` schema. A command runs inside a transaction that locks the house row, applies the domain rule, and commits. A partial unique index on active room assignments is the backstop: two confirmed or in-house stays cannot hold the same room number. A refused command does not change the house. Each command is recorded on `ops.audit` with the staff member who sent it.
+- **Search** connects as `lumen_search`. That role can `SELECT` from the `search` schema and nothing else. The `search` schema is a set of views over the operational tables. Search never writes, and it never opens `ops` directly. A check-in committed by Actions is visible to the next search because both are looking at the same Postgres database through different grants.
+- **Docs** does not open the database. When an answer needs a record or an operation, it calls Search or Actions over HTTP and forwards the caller's token, so a tool runs as that person. A front-desk token cannot waive a fee just because the sentence was phrased as a question.
 
-A JSON file is the wrong tool once two writers contend or the house is larger than a single property. It is the right tool here: one writer, a few dozen records, no database to install, and the sample can be reset by deleting the file. The domain rules are ordinary functions, so a later store can sit under the same `transact` boundary.
+Postgres runs from Docker Compose. `npm run dev` starts it when port 5432 is closed, then starts the Node processes on the host. `docker compose up` starts Postgres and runs the Node processes in a container. The schema is applied on boot, and the Harbor House sample (17 rooms, business date 26 November 2026) is inserted when the house row is empty. The two staff accounts are upserted on boot so the documented passwords keep working.
 
-## How the board updates
+A JSON file is the wrong place for this. Two desks assigning one room have to lose one of the writes, and a reader should not be a second writer of the same file. The domain rules are still ordinary functions. The store under Actions is what makes them transactional.
 
-The operations app loads `GET /state` and subscribes to `GET /events`, a server-sent stream from Actions. A palette command that checks a guest in posts to Actions. Actions updates the file and writes the reservation and room events to every subscriber. The desk applies those events in place, so the briefing, the room, and the stay change without a reload. The same stream serves a click on the board and a call from Docs. The palette does not poke the remote directly.
+## Who can do what
 
-There is a small gap if an event is published in the moment between the first read and the stream attaching. The client reads the house again when the stream opens, which closes that gap for the local demo.
+| Command | Front desk | Manager |
+| --- | --- | --- |
+| Check in, check out, assign a room, cancel, book, log or advance a request | yes | yes |
+| Assess a check-in or a cancellation | yes | yes |
+| Waive a balance | no | yes |
+| Override check-in when the room is dirty or the arrival is not today | no | yes |
 
-## Retrieval without a model
+The buttons follow the same split. The service is what enforces it. An occupied room and an out-of-order room stay blocked for both roles. The override does not create a second occupant.
 
-The procedure set is six short synthetic documents: check-in, cancellation, housekeeping, late checkout, staff requests, and room assignment. Docs splits each file on its headings and ranks the passages with BM25. The answer quotes the best passage and, when the router asked for a tool, includes what Search or Actions returned.
+## How Docs answers
 
-That choice is deliberate. A desk should answer "what is our fee-free window?" with the house rule, including when the machine has no network and nobody has provisioned a model. Keyword retrieval over a few dozen passages is inspectable: a test can assert which heading came back, and a wrong answer is a passage you can open. It will miss paraphrases that share no terms with the document. That is the trade for a default path with no key and no hosted model.
+The procedure set is six short synthetic documents: check-in, cancellation, housekeeping, late checkout, staff requests, and room assignment. Docs splits each file on its headings.
 
-If `OPENAI_API_KEY` is present, Docs may send the question, the passages it already retrieved, and the tool notes it already executed to the OpenAI chat completions API and use the reply as the wording. The model is not asked to search the web or to invent a rule, and a failure falls back to the composed answer. Unset, the key is never required and no outbound model call is made.
+Without `OPENAI_API_KEY`, Docs ranks those passages with BM25 and composes an answer from the best passage. If the router already found an order or an assessment, Docs calls Actions. If the sentence names a stay, a request, or a room, it also calls Search. The answer quotes the passage. A test can assert which heading came back. This path does not require a network or a key, and it is what boots by default.
+
+With `OPENAI_API_KEY` set, Docs embeds the passages and the question, ranks by cosine similarity, and asks the chat model to answer from those passages. The model is given two tools: `search_desk` and `perform_action`. Tool calls are executed against Search and Actions with the signed-in token, then sent back to the model. The model is told to assess a stay instead of mutating it when the person is only asking whether something is allowed, and it is told not to invent a rule. If embeddings or the chat call fail, Docs uses the local ranker instead.
+
+The palette does not send a clear `find` or a clear `check in` through the model. Those stay on the direct path so the board updates without waiting on a completion.
 
 ## What this version leaves out
 
-There is no login, no second property, and no production deploy. The services allow any local origin because they are a demo on a laptop. The palette understands a fixed set of sentences rather than an open grammar. Those are boundaries, not unfinished copies of a larger system.
+There is no second property and no production deploy. The services allow any local origin because they are a demo on a laptop. The seeded passwords and the default signing secret are for that demo. The palette understands a fixed set of clear sentences; everything else is handed to Docs.

@@ -1,11 +1,11 @@
-import { openFileStore } from "@lumen/domain/server";
+import { prepareDatabase, SearchReader } from "@lumen/db";
 import { listen } from "@lumen/http";
 import { createSearchServer } from "./server.js";
 
+const urls = await prepareDatabase();
+const reader = new SearchReader(urls.search);
 const port = Number(process.env.PORT ?? 4001);
-const store = openFileStore();
-const server = createSearchServer(store);
 
-listen(server, port).then((bound) => {
+listen(createSearchServer(reader), port).then((bound) => {
   console.log(`search listening on ${bound}`);
 });

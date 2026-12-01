@@ -10,6 +10,8 @@ import {
   checkOut,
   createReservation,
   logStaffRequest,
+  overrideCheckIn,
+  waiveFee,
 } from "./actions.js";
 import { createSeedState } from "./seed.js";
 import { summarizeDay } from "./text.js";
@@ -123,6 +125,37 @@ describe("assignment, checkout, and cancellation", () => {
       expect(assessed.message).toMatch(/first night/i);
       expect(assessed.state.reservations.find((item) => item.id === "LH-1877")?.status).toBe("confirmed");
     }
+  });
+});
+
+describe("manager fee waiver and override", () => {
+  it("waives a balance without changing the stay status", () => {
+    const state = createSeedState();
+    const outcome = waiveFee(state, "LH-1842");
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const reservation = outcome.state.reservations.find((item) => item.id === "LH-1842");
+    expect(reservation?.balanceCents).toBe(0);
+    expect(reservation?.feeWaived).toBe(true);
+    expect(reservation?.status).toBe("confirmed");
+    expect(waiveFee(outcome.state, "LH-1842").ok).toBe(false);
+  });
+
+  it("checks a guest into a dirty room only through the override", () => {
+    const state = createSeedState();
+    const dirty = {
+      ...state,
+      reservations: state.reservations.map((reservation) =>
+        reservation.id === "LH-1842" ? { ...reservation, roomNumber: "104" } : reservation,
+      ),
+    };
+    expect(checkIn(dirty, "LH-1842").ok).toBe(false);
+    const outcome = overrideCheckIn(dirty, "LH-1842");
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.state.reservations.find((item) => item.id === "LH-1842")?.status).toBe("in_house");
+    expect(outcome.state.rooms.find((room) => room.number === "104")?.status).toBe("occupied");
+    expect(outcome.message).toMatch(/manager override/i);
   });
 });
 

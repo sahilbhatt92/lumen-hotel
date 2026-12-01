@@ -55,6 +55,7 @@ export interface Reservation {
   ratePlan: string;
   notes: string;
   balanceCents: number;
+  feeWaived?: boolean;
 }
 
 export interface StaffRequest {
@@ -107,7 +108,9 @@ export type Command =
       summary: string;
       roomNumber?: string;
     }
-  | { name: "advance_staff_request"; requestId: string };
+  | { name: "advance_staff_request"; requestId: string }
+  | { name: "waive_fee"; reservationId: string }
+  | { name: "override_check_in"; reservationId: string };
 
 export interface ActionSuccess {
   ok: true;
